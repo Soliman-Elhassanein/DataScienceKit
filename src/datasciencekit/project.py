@@ -26,6 +26,7 @@ from .core import (
     _study_state,
     _utc_now,
     _write_json,
+    study_checks,
 )
 from .git import ensure_git_repository
 
@@ -235,6 +236,22 @@ def init_project(target: Path, force: bool = False) -> list[Path]:
     return written
 
 
+def install_support(root, study, relative, title, kind):
+    override = root / MANAGED_DIR / "templates" / relative
+    source = override if override.is_file() else _resource_path("study", *Path(relative).parts)
+    content = source.read_text(encoding="utf-8")
+    if relative == "work/checks.md" and not override.is_file():
+        checks = study_checks(kind)
+        content = "".join(
+            line
+            for line in content.splitlines(True)
+            if not line.startswith("| CHK-") or line.split("|")[1].strip() in checks
+        )
+    destination = study / relative
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    destination.write_text(content.replace("{{STUDY_TITLE}}", title), encoding="utf-8")
+
+
 def _install_missing_study_support(root: Path) -> list[Path]:
     studies = root / MANAGED_DIR / "studies"
     if not studies.is_dir():
@@ -286,11 +303,10 @@ def _install_missing_study_support(root: Path) -> list[Path]:
             destination = study / relative
             if destination.exists():
                 continue
-            source = _resource_path("study", *Path(relative).parts)
-            with as_file(source) as source_path:
-                content = source_path.read_text(encoding="utf-8")
-            destination.parent.mkdir(parents=True, exist_ok=True)
-            destination.write_text(content.replace("{{STUDY_TITLE}}", title), encoding="utf-8")
+            metadata = _study_state(study)
+            install_support(
+                root, study, relative, metadata.get("title", title), metadata.get("kind", "full")
+            )
             installed.append(destination)
         state = study / "STATE.json"
         if not state.exists():

@@ -387,7 +387,9 @@ class DataScienceKitCliTests(unittest.TestCase):
         for kind, count in [("eda", 3), ("statistical", 4), ("predictive", 6), ("full", 8)]:
             study = new_study(self.root, kind, kind)
             self.assertEqual(count, project_status(self.root)["continuity"]["open_checks"])
+            (study / "work/checks.md").unlink()
             init_project(self.root, force=True)
+            self.assertEqual(count, project_status(self.root)["continuity"]["open_checks"])
             self.assertFalse((study / "experiments").exists())
             self.assertEqual(kind, project_status(self.root)["kind"])
             set_current_step(self.root, 8, "Evaluate")

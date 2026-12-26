@@ -216,3 +216,15 @@ def _todo_count(path: Path) -> int:
         return -1
     text = path.read_text(encoding="utf-8")
     return text.count("[TODO") if text.strip() else 1
+
+
+PROFILES = {
+    "eda": ((1, 5, 8), (1, 2, 5)),
+    "statistical": ((1, 2, 5, 7, 8), (1, 2, 5, 6)),
+    "predictive": ((1, 2, 5, 6, 7, 8), (1, 2, 3, 4, 5, 6)),
+    "full": (tuple(range(1, 11)), tuple(range(1, 9))),
+}
+
+
+def study_checks(kind):
+    return {f"CHK-{number:03d}" for number in PROFILES[kind][1]}
