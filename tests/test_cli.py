@@ -47,17 +47,17 @@ class DataScienceKitCliTests(unittest.TestCase):
         self.assertTrue((self.root / ".dskit/memory/code-quality.md").is_file())
         self.assertTrue((self.root / ".dskit/quality/ruff.toml").is_file())
         self.assertTrue((self.root / ".dskit/logs/project.md").is_file())
-        self.assertTrue((self.root / ".dskit/thoughts/backlog.md").is_file())
+        self.assertFalse((self.root / ".dskit/thoughts/backlog.md").is_file())
         gitignore = (self.root / ".gitignore").read_text(encoding="utf-8")
         self.assertIn("data/", gitignore)
         self.assertIn(".dskit/logs/machine.jsonl", gitignore)
         skills = sorted((self.root / ".agents/skills").glob("dskit-*/SKILL.md"))
-        self.assertEqual(11, len(skills))
-        self.assertTrue((self.root / ".agents/skills/dskit-setup-the-dir/SKILL.md").is_file())
+        self.assertEqual(4, len(skills))
+        self.assertTrue((self.root / ".agents/skills/dskit-start/SKILL.md").is_file())
         event = json.loads((self.root / ".dskit/logs/machine.jsonl").read_text().splitlines()[0])
         self.assertEqual("project_initialized", event["event"])
         self.assertTrue(project_status(self.root)["version_control"]["repository"])
-        self.assertGreaterEqual(len(written), 17)
+        self.assertLessEqual(len(written), 14)
 
     def test_init_merges_required_gitignore_entries_without_overwriting_rules(self) -> None:
         self.root.mkdir(parents=True)
@@ -72,7 +72,7 @@ class DataScienceKitCliTests(unittest.TestCase):
         self.assertIn(".dskit/logs/machine.jsonl", content)
 
     def test_init_preflights_conflicts_without_partial_overwrite(self) -> None:
-        conflict = self.root / ".agents/skills/dskit-understand/SKILL.md"
+        conflict = self.root / ".agents/skills/dskit-work/SKILL.md"
         conflict.parent.mkdir(parents=True)
         conflict.write_text("mine\n", encoding="utf-8")
 
@@ -83,10 +83,13 @@ class DataScienceKitCliTests(unittest.TestCase):
         self.assertFalse((self.root / ".dskit/config.json").exists())
         self.assertFalse((self.root / ".git").exists())
 
-    def test_new_study_creates_all_ten_ibm_artifacts_and_sets_active(self) -> None:
+    def test_new_study_only_creates_first_stage_and_sets_active(self) -> None:
         init_project(self.root)
         study = new_study(self.root, "Customer Churn")
 
+        self.assertFalse((study / "experiments").exists())
+        self.assertEqual("eda", project_status(self.root)["kind"])
+        self.assertEqual(3, project_status(self.root)["continuity"]["open_checks"])
         self.assertEqual("001-customer-churn", study.name)
         self.assertTrue((study / "history/001-01-business-understanding.md").is_file())
         self.assertEqual(1, len(list((study / "history").glob("*.md"))))
@@ -281,7 +284,9 @@ class DataScienceKitCliTests(unittest.TestCase):
         business.rename(legacy_business)
         for relative in STUDY_SUPPORT_FILES:
             (study / relative).unlink()
-        (study / "experiments/EXPERIMENT-TEMPLATE.md").unlink()
+        state = json.loads((study / "STATE.json").read_text())
+        del state["kind"]
+        (study / "STATE.json").write_text(json.dumps(state))
 
         init_project(self.root, force=True)
 
@@ -293,7 +298,7 @@ class DataScienceKitCliTests(unittest.TestCase):
 
     def test_validate_reports_incomplete_then_passes_when_placeholders_removed(self) -> None:
         init_project(self.root)
-        study = new_study(self.root, "Retention")
+        study = new_study(self.root, "Retention", "full")
         previous = Path.cwd()
         try:
             os.chdir(self.root)
@@ -348,6 +353,20 @@ class DataScienceKitCliTests(unittest.TestCase):
                 self.assertEqual(0, main(["validate", "--final"]))
         finally:
             os.chdir(previous)
+
+    def test_profiles_and_upgrade(self):
+        init_project(self.root)
+        for kind, count in [("eda", 3), ("statistical", 4), ("predictive", 6), ("full", 8)]:
+            study = new_study(self.root, kind, kind)
+            self.assertEqual(count, project_status(self.root)["continuity"]["open_checks"])
+            init_project(self.root, force=True)
+            self.assertFalse((study / "experiments").exists())
+            self.assertEqual(kind, project_status(self.root)["kind"])
+            set_current_step(self.root, 8, "Evaluate")
+            set_current_step(self.root, 5, "Revisit data")
+            self.assertEqual(
+                -1, project_status(self.root)["artifacts"]["08-evaluation.md"]["todo_count"]
+            )
 
     def test_resume_and_revisit(self):
         init_project(self.root)
