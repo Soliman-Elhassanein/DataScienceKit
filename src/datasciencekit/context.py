@@ -121,6 +121,8 @@ def project_status(root: Path) -> dict[str, Any]:
         if kind not in PROFILES:
             raise DskitError(f"Unknown study kind: {kind}")
         result["kind"] = kind
+        result["metric"] = state.get("metric")
+        result["direction"] = state.get("direction")
         result["title"] = state.get("title", study.name)
         current_number = int(state.get("current_step", 1))
         current_artifact = _stage_artifact(current_number)

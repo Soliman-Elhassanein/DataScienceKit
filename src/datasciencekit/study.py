@@ -31,6 +31,7 @@ from .project import (
     append_project_log,
     install_support,
 )
+from .trials import scaffold
 
 
 def _slugify(value: str) -> str:
@@ -38,7 +39,18 @@ def _slugify(value: str) -> str:
     return slug[:60].rstrip("-") or "study"
 
 
-def new_study(root: Path, title: str, kind: str = "eda") -> Path:
+def new_study(
+    root: Path,
+    title: str,
+    kind: str = "eda",
+    *,
+    metric: str | None = None,
+    direction: str | None = None,
+) -> Path:
+    if (metric is None and direction is not None) or (
+        metric is not None and (not metric.strip() or direction not in {"min", "max"})
+    ):
+        raise DskitError("Supply --metric and --direction together")
     if kind not in PROFILES or not title.strip():
         raise DskitError("Provide a study title and supported kind")
     studies = root / MANAGED_DIR / "studies"
@@ -59,7 +71,14 @@ def new_study(root: Path, title: str, kind: str = "eda") -> Path:
 
     _write_json(
         study / "STATE.json",
-        {"kind": kind, "title": title.strip(), "current_step": 1, "iteration": 1},
+        {
+            "kind": kind,
+            "metric": metric,
+            "direction": direction,
+            "title": title.strip(),
+            "current_step": 1,
+            "iteration": 1,
+        },
     )
     first = _create_history_entry(root, study, ARTIFACTS[0], "Study created.")
     state = _study_state(study)
@@ -114,6 +133,7 @@ def new_experiment(root: Path, title: str) -> Path:
         .replace("{{EXPERIMENT_TITLE}}", title.strip())
         .replace("{{CREATED_AT}}", _utc_now())
     )
+    scaffold(root, study, experiment_id, title.strip())
     destination.write_text(content, encoding="utf-8")
     registry = experiments / "registry.md"
     if not registry.is_file():

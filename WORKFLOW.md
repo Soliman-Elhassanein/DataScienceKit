@@ -96,3 +96,27 @@ If interrupted, inspect `dskit status --json`, history and the last handoff.
 Restore missing evidence from a trusted snapshot. Use `init --force` for
 missing support templates, then check the recovered content and revalidate.
 Templates cannot restore lost findings.
+
+## Executable trials and integration
+
+Set a study's scoring target with `dskit new "Forecast" --kind predictive
+--metric mae --direction min`. Omit both scoring flags for unscored work.
+
+`dskit experiment "Seasonal baseline" --json` creates a trial and returns
+its local `id`, absolute working `directory` and Markdown `record` path.
+Use the returned directory. The first study uses experiments/EXP-NNN,
+and later studies include their study name under experiments/ to avoid ID
+collisions. Existing directories are never overwritten.
+
+Implement evaluate() in run.py. Record settings in config.json. Return
+nonempty strings for preprocessing, dataset fingerprint (`dataset`), split
+identifier (`split`) and environment. Return a finite numeric `score` for
+scored work. The starter writes results.json using the configured metric.
+Keep the registry and trial record current and register significant outputs.
+
+For a completed trial, `dskit result EXP-001 --json` returns id, status,
+metric, direction, score, dataset, split and a files map of project-relative
+paths to current SHA-256 fingerprints for run.py, config.json and results.json.
+Consumers can save that snapshot and request it again to detect changes.
+This is a read-only check of one trial. Use `dskit validate --final --json`
+separately to validate the whole study.

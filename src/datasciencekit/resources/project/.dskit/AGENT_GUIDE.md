@@ -32,3 +32,14 @@ Update work/plan.md as work finishes. Run `dskit validate` during work and
 Read git.commit in .dskit/config.json. Manual mode leaves changes for review.
 In auto mode, when authorized, run relevant checks, stage only your changes,
 inspect the staged diff and commit coherent work. Never push without permission.
+
+## Executable experiments
+
+For scored studies set --metric and --direction together at study creation.
+Use the directory returned by `dskit experiment TITLE --json` or an existing
+trial handed to you. Never allocate a second ID for the same attempt.
+Implement run.py, configure config.json and run in a pinned environment.
+Include preprocessing, dataset fingerprint, split identifier and environment
+as strings in results.json, plus the planned metric and finite score for
+scored work. Register outputs, update the Markdown trial record and registry,
+and check the completed result with `dskit result EXP-NNN --json`.

@@ -30,6 +30,7 @@ from .study import (
     new_study,
     set_current_step,
 )
+from .trials import result_summary, trial_directory
 from .validation import validate_project
 
 
@@ -49,6 +50,8 @@ def build_parser() -> argparse.ArgumentParser:
 
     new = subparsers.add_parser("new", help="create and activate a study")
     new.add_argument("title")
+    new.add_argument("--metric")
+    new.add_argument("--direction", choices=("min", "max"))
     new.add_argument("--kind", choices=PROFILES, default="eda")
 
     activate = subparsers.add_parser("activate", help="make an existing study active")
@@ -87,6 +90,12 @@ def build_parser() -> argparse.ArgumentParser:
 
     experiment = subparsers.add_parser("experiment", help="create a durable experiment record")
     experiment.add_argument("title")
+    experiment.add_argument("--json", action="store_true", dest="as_json")
+    result = subparsers.add_parser(
+        "result", help="Inspect a completed experiment and compute current fingerprints"
+    )
+    result.add_argument("trial")
+    result.add_argument("--json", action="store_true", dest="as_json")
 
     artifact = subparsers.add_parser("artifact", help="register an output and its provenance")
     artifact.add_argument("path_or_uri")
@@ -120,7 +129,7 @@ def run(argv: Iterable[str] | None = None) -> int:
 
     root = find_project_root()
     if args.command == "new":
-        study = new_study(root, args.title, args.kind)
+        study = new_study(root, args.title, args.kind, metric=args.metric, direction=args.direction)
         print(json.dumps({"project_root": str(root), "study_dir": str(study)}, indent=2))
         return 0
     if args.command == "activate":
@@ -168,7 +177,15 @@ def run(argv: Iterable[str] | None = None) -> int:
         return 0
     if args.command == "experiment":
         record = new_experiment(root, args.title)
-        print(f"Experiment created: {record.relative_to(root).as_posix()}")
+        directory = trial_directory(root, record.parent.parent, record.stem)
+        if args.as_json:
+            print(json.dumps(dict(id=record.stem, directory=str(directory), record=str(record))))
+        else:
+            print(f"Experiment created: {record.relative_to(root).as_posix()}")
+            print(f"Working directory: {directory}")
+        return 0
+    if args.command == "result":
+        print(json.dumps(result_summary(root, args.trial), indent=None if args.as_json else 2))
         return 0
     if args.command == "artifact":
         artifact_id = register_artifact(
