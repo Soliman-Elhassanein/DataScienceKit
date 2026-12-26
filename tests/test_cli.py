@@ -298,7 +298,7 @@ class DataScienceKitCliTests(unittest.TestCase):
         try:
             os.chdir(self.root)
             with contextlib.redirect_stdout(io.StringIO()):
-                self.assertEqual(1, main(["validate"]))
+                self.assertEqual(1, main(["validate", "--final"]))
 
             principles = self.root / ".dskit/memory/principles.md"
             principles.write_text(principles.read_text().replace("[TODO]", "Defined"))
@@ -333,19 +333,43 @@ class DataScienceKitCliTests(unittest.TestCase):
             )
             evaluation = Path(project_status(self.root)["artifacts"]["08-evaluation.md"]["path"])
             evaluation.write_text(evaluation.read_text() + "\nExperiment evidence: EXP-001\n")
+            (self.root / "results").mkdir()
+            (self.root / "results/evaluation.json").write_text("{}")
             register_artifact(
                 self.root,
                 "results/evaluation.json",
                 "evaluation",
                 "EXP-001",
-                "sha256:def456",
+                "auto",
             )
             write_handoff(self.root, "Study evidence complete.", "Review feedback outcomes.")
 
             with contextlib.redirect_stdout(io.StringIO()):
-                self.assertEqual(0, main(["validate"]))
+                self.assertEqual(0, main(["validate", "--final"]))
         finally:
             os.chdir(previous)
+
+    def test_resume_and_revisit(self):
+        init_project(self.root)
+        new_study(self.root, "Returning")
+        self.assertEqual([], validate_project(self.root, final=False))
+        (self.root / "sample").write_text("data")
+        register_artifact(self.root, "sample", "input", "survey", "auto")
+        write_handoff(self.root, "Ready", "Inspect sample", "Calendar missing")
+        from datasciencekit.cli import print_context
+
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            print_context(project_context(self.root))
+        self.assertIn("Inspect sample", out.getvalue())
+        self.assertIn("Calendar missing", out.getvalue())
+        new_experiment(self.root, "Attempt")
+        for number in (8, 7, 8):
+            set_current_step(self.root, number, "Revisit")
+        Path(project_status(self.root)["current_step"]["path"]).write_text("EXP-001")
+        self.assertFalse(any("does not link" in e for e in validate_project(self.root)))
+        self.assertTrue(project_context(self.root)["warnings"])
+        (self.root / "sample").write_text("changed")
+        self.assertIn("fingerprint mismatch", str(validate_project(self.root, final=False)))
 
     def test_step_records_a_numbered_iteration_and_can_revisit_understanding(self) -> None:
         init_project(self.root)
