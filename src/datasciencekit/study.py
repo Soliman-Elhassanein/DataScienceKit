@@ -8,6 +8,7 @@ from typing import Any
 from .core import (
     ARTIFACTS,
     MANAGED_DIR,
+    PROFILES,
     STUDY_SUPPORT_FILES,
     DskitError,
     _active_study,
@@ -23,26 +24,18 @@ from .core import (
     _utc_now,
     _write_json,
 )
+from .core import (
+    study_checks as study_checks,
+)
 from .project import (
     append_project_log,
+    install_support,
 )
 
 
 def _slugify(value: str) -> str:
     slug = re.sub(r"[^a-z0-9]+", "-", value.lower()).strip("-")
     return slug[:60].rstrip("-") or "study"
-
-
-PROFILES = {
-    "eda": ((1, 5, 8), (1, 2, 5)),
-    "statistical": ((1, 2, 5, 7, 8), (1, 2, 5, 6)),
-    "predictive": ((1, 2, 5, 6, 7, 8), (1, 2, 3, 4, 5, 6)),
-    "full": (tuple(range(1, 11)), tuple(range(1, 9))),
-}
-
-
-def study_checks(kind):
-    return {f"CHK-{number:03d}" for number in PROFILES[kind][1]}
 
 
 def new_study(root: Path, title: str, kind: str = "eda") -> Path:
@@ -61,30 +54,8 @@ def new_study(root: Path, title: str, kind: str = "eda") -> Path:
         raise DskitError(f"study already exists: {study}")
     study.mkdir()
 
-    template_root = _resource_path("study")
-    overrides = root / MANAGED_DIR / "templates"
-    with as_file(template_root) as source_path:
-        relative_files = [
-            path.relative_to(source_path)
-            for path in source_path.rglob("*")
-            if path.is_file() and path.relative_to(source_path).as_posix() in STUDY_SUPPORT_FILES
-        ]
-        for relative in relative_files:
-            source = (
-                overrides / relative if (overrides / relative).is_file() else source_path / relative
-            )
-            content = source.read_text(encoding="utf-8")
-            content = content.replace("{{STUDY_TITLE}}", title.strip())
-            if relative.as_posix() == "work/checks.md" and not (overrides / relative).exists():
-                content = "".join(
-                    line
-                    for line in content.splitlines(True)
-                    if not line.startswith("| CHK-")
-                    or line.split("|")[1].strip() in study_checks(kind)
-                )
-            destination = study / relative
-            destination.parent.mkdir(parents=True, exist_ok=True)
-            destination.write_text(content, encoding="utf-8")
+    for relative in STUDY_SUPPORT_FILES:
+        install_support(root, study, relative, title.strip(), kind)
 
     _write_json(
         study / "STATE.json",

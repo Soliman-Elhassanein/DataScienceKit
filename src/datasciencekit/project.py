@@ -26,6 +26,7 @@ from .core import (
     _study_state,
     _utc_now,
     _write_json,
+    study_checks,
 )
 from .git import ensure_git_repository
 
@@ -153,28 +154,39 @@ def find_project_root(start: Path | None = None) -> Path:
 
 # Only retire unmodified 0.6 instructions. Preserve local edits and sibling files.
 LEGACY_SKILLS = {
-    "dskit-code": "e841ab65f4c9cd4dd537cc1c393a4385dd0d448dcafe1ba07319b4dcd64c9073",
-    "dskit-deploy-feedback": "be0e8a4a88a9ba92c8e4558b44fca0aee749a4ef7f5c901b347b49e04d81dd34",
-    "dskit-model-evaluate": "8203dfc6253f8e4ceb387cb7a500184e5bcea3c8d5b4abfd38cfb330052882cb",
-    "dskit-principles": "913f2944058236dc0963398c20d389548740b12d2eac4873afd27f84b246db9c",
-    "dskit-quality": "036f2cd4a11f7c66a04ba844c4ade2637c0249c1f9330cce2a5aa30770c09934",
-    "dskit-require-collect": "bafecfadbdc969230643b667925a86190b22333f0e57ef672538256312a0948c",
-    "dskit-resume": "d04622fd844fe5e829763797fef30ccc92a1b8627baf8320171d815413e69842",
-    "dskit-setup-the-dir": "60f22d50132c296786848e3d73e51fadb75b5783098b734cb2293e93a0249dcd",
-    "dskit-think": "57c4560e170dcd569e6d217c263a3dd083dd4e38fe41c0f3f6f1c75429a2ee69",
-    "dskit-understand-prepare": "d087d951a388d367b24a17c09923833082c2a8ff2136237216b0824f83cf6efa",
-    "dskit-understand": "89aa7bc1398869d7f6df613cd45e0d6780538f36cbf25e451e7381dd8ba46f19",
+    "dskit-code": ["e841ab65f4c9cd4dd537cc1c393a4385dd0d448dcafe1ba07319b4dcd64c9073"],
+    "dskit-deploy-feedback": [
+        "be0e8a4a88a9ba92c8e4558b44fca0aee749a4ef7f5c901b347b49e04d81dd34",
+        "e4d6d7753af207b49941d8278e2d2d0730dedf5578ae982835a816ab22ff2921",
+    ],
+    "dskit-model-evaluate": [
+        "8203dfc6253f8e4ceb387cb7a500184e5bcea3c8d5b4abfd38cfb330052882cb",
+        "d4a42a79f6d9982979f3629d468876a50ed8aaa129075170060b03efaae6813e",
+    ],
+    "dskit-principles": ["913f2944058236dc0963398c20d389548740b12d2eac4873afd27f84b246db9c"],
+    "dskit-quality": [
+        "036f2cd4a11f7c66a04ba844c4ade2637c0249c1f9330cce2a5aa30770c09934",
+        "7a304419b12a35199307cba23e2f11e93149e7e1e1ada9aadcaf893ed3f395eb",
+    ],
+    "dskit-require-collect": ["bafecfadbdc969230643b667925a86190b22333f0e57ef672538256312a0948c"],
+    "dskit-resume": ["d04622fd844fe5e829763797fef30ccc92a1b8627baf8320171d815413e69842"],
+    "dskit-setup-the-dir": ["60f22d50132c296786848e3d73e51fadb75b5783098b734cb2293e93a0249dcd"],
+    "dskit-think": ["57c4560e170dcd569e6d217c263a3dd083dd4e38fe41c0f3f6f1c75429a2ee69"],
+    "dskit-understand-prepare": [
+        "d087d951a388d367b24a17c09923833082c2a8ff2136237216b0824f83cf6efa"
+    ],
+    "dskit-understand": ["89aa7bc1398869d7f6df613cd45e0d6780538f36cbf25e451e7381dd8ba46f19"],
 }
 
 
 def _archive_legacy_skills(root):
-    for name, digest in LEGACY_SKILLS.items():
+    for name, digests in LEGACY_SKILLS.items():
         path = root / ".agents" / "skills" / name / "SKILL.md"
         backup = root / MANAGED_DIR / "legacy-skills" / (name + ".md")
         if (
             path.is_file()
             and not backup.exists()
-            and hashlib.sha256(path.read_bytes()).hexdigest() == digest
+            and hashlib.sha256(path.read_bytes()).hexdigest() in digests
         ):
             backup.parent.mkdir(parents=True, exist_ok=True)
             path.rename(backup)
@@ -222,6 +234,22 @@ def init_project(target: Path, force: bool = False) -> list[Path]:
     if machine_log not in written:
         written.append(machine_log)
     return written
+
+
+def install_support(root, study, relative, title, kind):
+    override = root / MANAGED_DIR / "templates" / relative
+    source = override if override.is_file() else _resource_path("study", *Path(relative).parts)
+    content = source.read_text(encoding="utf-8")
+    if relative == "work/checks.md" and not override.is_file():
+        checks = study_checks(kind)
+        content = "".join(
+            line
+            for line in content.splitlines(True)
+            if not line.startswith("| CHK-") or line.split("|")[1].strip() in checks
+        )
+    destination = study / relative
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    destination.write_text(content.replace("{{STUDY_TITLE}}", title), encoding="utf-8")
 
 
 def _install_missing_study_support(root: Path) -> list[Path]:
@@ -275,11 +303,10 @@ def _install_missing_study_support(root: Path) -> list[Path]:
             destination = study / relative
             if destination.exists():
                 continue
-            source = _resource_path("study", *Path(relative).parts)
-            with as_file(source) as source_path:
-                content = source_path.read_text(encoding="utf-8")
-            destination.parent.mkdir(parents=True, exist_ok=True)
-            destination.write_text(content.replace("{{STUDY_TITLE}}", title), encoding="utf-8")
+            metadata = _study_state(study)
+            install_support(
+                root, study, relative, metadata.get("title", title), metadata.get("kind", "full")
+            )
             installed.append(destination)
         state = study / "STATE.json"
         if not state.exists():

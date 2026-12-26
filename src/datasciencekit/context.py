@@ -44,6 +44,10 @@ def write_handoff(root: Path, summary: str, next_action: str, blockers: str = "N
     current_stage = status["current_step"]["label"]
     continuity = status.get("continuity", {})
     recent_experiment = continuity.get("latest_experiment") or "None recorded"
+    decisions = _recent_decisions(root, status["active_study"])
+    evidence = (
+        "\n".join(f"- {note}" for note in decisions) or "See history/ and artifacts/manifest.md."
+    )
     content = f"""# Handoff — {study.name}
 
 - Updated: {_utc_now()}
@@ -60,7 +64,7 @@ def write_handoff(root: Path, summary: str, next_action: str, blockers: str = "N
 
 ## Decisions and evidence
 
-See the numbered IBM artifacts, experiment records, evidence gates, and artifact manifest.
+{evidence}
 
 ## Blockers and unknowns
 
@@ -188,6 +192,20 @@ def project_status(root: Path) -> dict[str, Any]:
     return result
 
 
+def _recent_decisions(root, active):
+    path = root / MANAGED_DIR / "logs/project.md"
+    if not path.is_file():
+        return []
+    log_lines = path.read_text(encoding="utf-8").splitlines()
+    return [
+        block.split("- Note: ", 1)[1].strip()
+        for block in "\n".join(log_lines).split("\n## ")
+        if " — decision" in block.split("\n")[0]
+        and "- Note: " in block
+        and f"- Study: `{active}`" in block
+    ][-3:]
+
+
 def project_context(root: Path) -> dict[str, Any]:
     status = project_status(root)
     log_path = root / MANAGED_DIR / "logs" / "project.md"
@@ -204,13 +222,7 @@ def project_context(root: Path) -> dict[str, Any]:
     snapshot = status["handoff_snapshot"] or ""
     warnings = []
     status["warnings"] = warnings
-    status["decisions"] = [
-        block.split("- Note: ", 1)[1].strip()
-        for block in "\n".join(log_lines).split("\n## ")
-        if " — decision" in block.split("\n")[0]
-        and "- Note: " in block
-        and f"- Study: `{status['active_study']}`" in block
-    ][-3:]
+    status["decisions"] = _recent_decisions(root, status["active_study"])
     if status["active_study"]:
         study = root / status["active_study"]
         warnings.extend(integrity_errors(root, _markdown_rows(study / "artifacts/manifest.md")))
