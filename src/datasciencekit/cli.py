@@ -17,6 +17,8 @@ from pathlib import Path
 from typing import Any
 
 from datasciencekit import __version__
+from datasciencekit.evidence import fingerprint as file_digest
+from datasciencekit.evidence import integrity_errors
 
 MANAGED_DIR = ".dskit"
 ARTIFACTS = (
@@ -603,6 +605,11 @@ def register_artifact(
     if missing := [name for name, value in required.items() if not value.strip()]:
         raise DskitError(f"artifact fields cannot be empty: {', '.join(missing)}")
     study = _active_study(root)
+    if fingerprint == "auto":
+        local = (root / path_or_uri).resolve()
+        if not local.is_relative_to(root.resolve()) or not local.is_file():
+            raise DskitError("Auto fingerprint requires a file in the project")
+        fingerprint = file_digest(local)
     manifest = study / "artifacts" / "manifest.md"
     if not manifest.is_file():
         raise DskitError(f"missing artifact manifest: {manifest.relative_to(root)}")
@@ -649,6 +656,7 @@ def write_handoff(root: Path, summary: str, next_action: str, blockers: str = "N
 
 - Updated: {_utc_now()}
 - Git base commit: {commit}
+- Study entry: {_study_state(study).get("current_entry")}
 - Git branch: {git.get("branch") or "unborn branch"}
 - Working tree at handoff: {"dirty" if git.get("dirty") else "clean"}
 - Current IBM stage: {current_stage}
@@ -767,6 +775,7 @@ def project_status(root: Path) -> dict[str, Any]:
     if active:
         study = root / active
         state = _study_state(study)
+        result["title"] = state.get("title", study.name)
         current_number = int(state.get("current_step", 1))
         current_artifact = _stage_artifact(current_number)
         current_path = study / state.get("current_entry", "")
@@ -841,14 +850,101 @@ def project_context(root: Path) -> dict[str, Any]:
     status["handoff_snapshot"] = (
         Path(handoff).read_text(encoding="utf-8") if handoff and Path(handoff).is_file() else None
     )
+    snapshot = status["handoff_snapshot"] or ""
+    warnings = []
+    status["warnings"] = warnings
+    status["decisions"] = [
+        block.split("- Note: ", 1)[1].strip()
+        for block in "\n".join(log_lines).split("\n## ")
+        if " — decision" in block.split("\n")[0]
+        and "- Note: " in block
+        and f"- Study: `{status['active_study']}`" in block
+    ][-3:]
+    if status["active_study"]:
+        study = root / status["active_study"]
+        warnings.extend(integrity_errors(root, _markdown_rows(study / "artifacts/manifest.md")))
+        entry = re.search(r"^- Study entry: (.+)$", snapshot, re.M)
+        if entry and entry[1] != _study_state(study).get("current_entry"):
+            warnings.append("Study advanced since handoff. Recheck the saved next action.")
+        commit = re.search(r"^- Git base commit: ([a-f0-9]{40,64})$", snapshot, re.M)
+        if (
+            commit
+            and _run_git(
+                root, "diff", "--quiet", commit[1], "--", ".", ":(exclude).dskit/**"
+            ).returncode
+        ):
+            warnings.append("Tracked files differ from the handoff base. Review changes.")
     return status
 
 
-def validate_project(root: Path) -> list[str]:
+def print_context(context):
+    step = context["current_step"]
+    if not step:
+        print('No active study. Run dskit new "Your question"')
+        return
+    phase = (
+        "Define",
+        "Define",
+        "Explore",
+        "Explore",
+        "Explore",
+        "Analyze",
+        "Analyze",
+        "Verify",
+        "Deliver",
+        "Deliver",
+    )[step["number"] - 1]
+    print(f"{context['title']} | {phase} | {step['label']} | iteration {step['iteration']}")
+    git = context["version_control"]
+    print(f"Git {git.get('branch')} ({'dirty' if git.get('dirty') else 'clean'})")
+    for warning in context["warnings"]:
+        print(f"Warning: {warning}")
+    snapshot = context["handoff_snapshot"] or ""
+    sections = dict(re.findall(r"^## (.+?)\n(.*?)(?=^## |\Z)", snapshot, re.M | re.S))
+    for key, label in [
+        ("Current state", "Summary"),
+        ("Blockers and unknowns", "Blockers"),
+        ("Exact next action", "Next"),
+    ]:
+        value = sections.get(key, "").strip()
+        if value and "[TODO" not in value:
+            print(f"{label}: {value}")
+        elif label == "Next":
+            print(f"No handoff yet. Review {step['path']}")
+    for decision in context["decisions"]:
+        print(f"Decision: {decision}")
+    info = context["continuity"]
+    print(
+        f"Evidence: {info['registered_artifact_count']} artifacts, {info['experiment_count']} experiments, {info['open_checks']} open checks"
+    )
+
+
+def validate_project(root: Path, *, final: bool = True) -> list[str]:
     status = project_status(root)
     errors: list[str] = []
     if not status["version_control"].get("repository"):
         errors.append("Git version control is required")
+    if status["active_study"]:
+        study = root / status["active_study"]
+        errors.extend(integrity_errors(root, _markdown_rows(study / "artifacts/manifest.md")))
+        if not final:
+            current = status["current_step"]
+            if not Path(current["path"]).is_file():
+                errors.append("missing current study entry")
+            for relative in STUDY_SUPPORT_FILES:
+                if not (study / relative).is_file():
+                    errors.append(f"missing continuity file: {relative}")
+            for row in _markdown_rows(study / "work/checks.md"):
+                if (
+                    len(row) < 4
+                    or row[2].lower() == "failed"
+                    or (
+                        row[2].lower() in {"passed", "not applicable"}
+                        and (not row[3] or "[TODO" in row[3])
+                    )
+                ):
+                    errors.append(f"failed or unsupported check: {row[0]}")
+            return errors
     if not status["principles"]["complete"]:
         errors.append("project principles are incomplete")
     if not status["active_study"]:
@@ -911,13 +1007,10 @@ def validate_project(root: Path) -> list[str]:
             errors.append(f"missing experiment record: {experiment_id}")
         elif _todo_count(record) != 0:
             errors.append(f"incomplete experiment record: {experiment_id}")
-    evaluation = next(
-        (path for _, artifact, path in _history_entries(study) if artifact == "08-evaluation.md"),
-        study / "history" / "08-evaluation.md",
-    )
+    evaluation = Path(status["artifacts"]["08-evaluation.md"]["path"])
     evaluation_text = evaluation.read_text(encoding="utf-8") if evaluation.is_file() else ""
     if experiment_ids and not any(
-        experiment_id in evaluation_text for experiment_id in experiment_ids
+        re.search(rf"\b{experiment_id}\b", evaluation_text) for experiment_id in experiment_ids
     ):
         errors.append("evaluation does not link a recorded experiment ID")
 
@@ -1007,6 +1100,7 @@ def build_parser() -> argparse.ArgumentParser:
     context = subparsers.add_parser(
         "context", help="show durable context for a new agent or session"
     )
+    context.add_argument("--full", action="store_true")
     context.add_argument("--json", action="store_true", dest="as_json")
 
     log = subparsers.add_parser("log", help="append a human-readable project log entry")
@@ -1032,7 +1126,7 @@ def build_parser() -> argparse.ArgumentParser:
     artifact.add_argument("path_or_uri")
     artifact.add_argument("--kind", required=True)
     artifact.add_argument("--source", required=True)
-    artifact.add_argument("--fingerprint", required=True)
+    artifact.add_argument("--fingerprint", default="auto")
     artifact.add_argument("--notes", default="—")
 
     handoff = subparsers.add_parser("handoff", help="write the active study handoff snapshot")
@@ -1041,6 +1135,7 @@ def build_parser() -> argparse.ArgumentParser:
     handoff.add_argument("--blockers", default="None known")
 
     validate = subparsers.add_parser("validate", help="check that required artifacts are complete")
+    validate.add_argument("--final", action="store_true")
     validate.add_argument("--json", action="store_true", dest="as_json")
     return parser
 
@@ -1080,6 +1175,9 @@ def run(argv: Iterable[str] | None = None) -> int:
         if args.as_json:
             print(json.dumps(context, indent=2))
         else:
+            print_context(context)
+            if not args.full:
+                return 0
             _print_status(context)
             print("\nRecent project log:")
             print("\n".join(context["recent_project_log"]) or "No entries")
@@ -1120,7 +1218,7 @@ def run(argv: Iterable[str] | None = None) -> int:
         print(f"Handoff written: {handoff.relative_to(root).as_posix()}")
         return 0
     if args.command == "validate":
-        errors = validate_project(root)
+        errors = validate_project(root, final=args.final)
         if args.as_json:
             print(json.dumps({"valid": not errors, "errors": errors}, indent=2))
         elif errors:
@@ -1128,7 +1226,7 @@ def run(argv: Iterable[str] | None = None) -> int:
             for error in errors:
                 print(f"- {error}")
         else:
-            print("DataScienceKit project is complete.")
+            print("Requested structural and local integrity checks passed.")
         return 1 if errors else 0
     raise AssertionError(f"unhandled command: {args.command}")
 
