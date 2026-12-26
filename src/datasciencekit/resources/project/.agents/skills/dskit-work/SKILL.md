@@ -14,3 +14,6 @@ Follow the next relevant stage, recording why it matters. Define uses steps
 steps plus required ones. For eda cover 1,5,8. Statistical adds 2,7.
 Predictive adds 6 to statistical. Full covers all ten.
 Verify each material result with a reproducible command. Save a handoff.
+Log assumptions that could reverse a decision. Include unresolved ones in
+the handoff blockers and explain how to test them. Before proposing a rerun
+with new data, check whether the analysis accepts the new coverage.

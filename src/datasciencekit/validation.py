@@ -22,34 +22,33 @@ def validate_project(root: Path, *, final: bool = True) -> list[str]:
         errors.append("Git version control is required")
     if not status["active_study"]:
         return [*errors, "no active study"]
-    if status["active_study"]:
-        study = root / status["active_study"]
-        if not (study / "STATE.json").is_file():
-            errors.append("missing study state")
-        errors.extend(integrity_errors(root, _markdown_rows(study / "artifacts/manifest.md")))
-        if (
-            any((study / "experiments").glob("EXP-*.md"))
-            and not (study / "experiments/registry.md").is_file()
-        ):
-            errors.append("missing experiment registry")
-        if not final:
-            current = status["current_step"]
-            if not Path(current["path"]).is_file():
-                errors.append("missing current study entry")
-            for relative in STUDY_SUPPORT_FILES:
-                if not (study / relative).is_file():
-                    errors.append(f"missing continuity file: {relative}")
-            for row in _markdown_rows(study / "work/checks.md"):
-                if (
-                    len(row) < 4
-                    or row[2].lower() == "failed"
-                    or (
-                        row[2].lower() in {"passed", "not applicable"}
-                        and (not row[3] or "[TODO" in row[3])
-                    )
-                ):
-                    errors.append(f"failed or unsupported check: {row[0]}")
-            return errors
+    study = root / status["active_study"]
+    if not (study / "STATE.json").is_file():
+        errors.append("missing study state")
+    errors.extend(integrity_errors(root, _markdown_rows(study / "artifacts/manifest.md")))
+    if (
+        any((study / "experiments").glob("EXP-*.md"))
+        and not (study / "experiments/registry.md").is_file()
+    ):
+        errors.append("missing experiment registry")
+    current = status["current_step"]
+    if not Path(current["path"]).is_file():
+        errors.append("missing current study entry")
+    if not final:
+        for relative in STUDY_SUPPORT_FILES:
+            if not (study / relative).is_file():
+                errors.append(f"missing continuity file: {relative}")
+        for row in _markdown_rows(study / "work/checks.md"):
+            if (
+                len(row) < 4
+                or row[2].lower() == "failed"
+                or (
+                    row[2].lower() in {"passed", "not applicable"}
+                    and (not row[3] or "[TODO" in row[3])
+                )
+            ):
+                errors.append(f"failed or unsupported check: {row[0]}")
+        return errors
     if not status["principles"]["complete"]:
         errors.append("project principles are incomplete")
     kind = status.get("kind", "full")
@@ -60,8 +59,6 @@ def validate_project(root: Path, *, final: bool = True) -> list[str]:
             errors.append(f"missing artifact: {name}")
         elif not artifact["complete"]:
             errors.append(f"incomplete artifact: {name} ({artifact['todo_count']} TODOs)")
-    active = status["active_study"]
-    study = root / active
     for relative in STUDY_SUPPORT_FILES:
         if not (study / relative).is_file():
             errors.append(f"missing continuity file: {relative}")

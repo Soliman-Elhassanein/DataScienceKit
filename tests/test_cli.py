@@ -354,6 +354,34 @@ class DataScienceKitCliTests(unittest.TestCase):
         finally:
             os.chdir(previous)
 
+    def test_git_changes_and_decisions_survive_resume(self):
+        init_project(self.root)
+        new_study(self.root, "Evidence")
+        append_project_log(self.root, "Scope limited to March", "decision")
+        path = self.root / "model.py"
+        path.write_text("a = 1")
+        git = ["git", "-C", str(self.root)]
+        subprocess.run([*git, "add", "model.py"], check=True)
+        subprocess.run(
+            [
+                *git,
+                "-c",
+                "user.name=Tester",
+                "-c",
+                "user.email=test@example.org",
+                "commit",
+                "-m",
+                "baseline",
+            ],
+            check=True,
+            capture_output=True,
+        )
+        handoff = write_handoff(self.root, "Ready", "Review")
+        self.assertIn("Scope limited to March", handoff.read_text())
+        self.assertEqual([], project_context(self.root)["warnings"])
+        path.write_text("a = 2")
+        self.assertIn("Tracked files differ", str(project_context(self.root)["warnings"]))
+
     def test_profiles_and_upgrade(self):
         init_project(self.root)
         for kind, count in [("eda", 3), ("statistical", 4), ("predictive", 6), ("full", 8)]:

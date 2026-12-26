@@ -4,14 +4,14 @@ build-backend = "hatchling.build"
 
 [project]
 name = "datasciencekit"
-version = "0.6.0"
+version = "1.0.0rc1"
 description = "An artifact-driven workflow for reproducible data-science projects"
 readme = "README.md"
 requires-python = ">=3.10"
 license = { text = "MIT" }
 authors = [{ name = "DataScienceKit contributors" }]
 classifiers = [
-  "Development Status :: 3 - Alpha",
+  "Development Status :: 4 - Beta",
   "Programming Language :: Python :: 3",
   "Programming Language :: Python :: 3.10",
   "Programming Language :: Python :: 3.11",
